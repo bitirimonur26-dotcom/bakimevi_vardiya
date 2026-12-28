@@ -1,0 +1,143 @@
+name: Build iOS & Android Apps
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build_ios_ipa:
+    name: Apple iOS 16+ (.ipa)
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode 16.4 & Install XcodeGen
+        run: |
+          sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
+          brew install xcodegen
+
+      - name: Generate Xcode Project & Build IPA
+        working-directory: 1_iOS_SwiftUI
+        run: |
+          xcodegen generate
+          set -o pipefail
+          xcodebuild \
+            -project BakimeviVardiya.xcodeproj \
+            -scheme BakimeviVardiya \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build | tee xcodebuild.log || {
+              echo "=== XCODEBUILD ERRORS ==="
+              grep -nE "error:|fatal error:" xcodebuild.log | tail -n 40
+              exit 1
+            }
+          APP_PATH="build/Build/Products/Release-iphoneos/BakimeviVardiya.app"
+          echo "=== VERIFYING APP ICON IN BUNDLE ==="
+          ls -la "$APP_PATH"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIcons" "$APP_PATH/Info.plist" || true
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          zip -r BakimeviVardiya-iOS.ipa Payload
+
+      - name: Upload iOS IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BakimeviVardiya-iOS-IPA
+          path: 1_iOS_SwiftUI/BakimeviVardiya-iOS.ipa
+
+  build_android_apk:
+    name: Android 8.0+ Universal (.apk)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Flutter Stable
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+
+      - name: Generate Android Wrapper & Patch Gradle + Manifest
+        working-directory: 2_Android_Flutter
+        run: |
+          flutter create --project-name bakimevi_vardiya --org com.bakimevi --platforms=android .
+          python3 - << 'PY'
+          import os, re, shutil
+
+          for fname in ['android/app/build.gradle.kts', 'android/app/build.gradle']:
+              if not os.path.exists(fname):
+                  continue
+              txt = open(fname, 'r', encoding='utf-8').read()
+              txt = re.sub(r'compileSdk\s*=\s*\S+', 'compileSdk = 36', txt)
+              txt = re.sub(r'compileSdkVersion\s+\S+', 'compileSdkVersion 36', txt)
+              txt = re.sub(r'minSdk\s*=\s*\S+', 'minSdk = 26', txt)
+              txt = re.sub(r'minSdkVersion\s+\S+', 'minSdkVersion 26', txt)
+              txt = re.sub(r'targetSdk\s*=\s*\S+', 'targetSdk = 35', txt)
+              txt = re.sub(r'targetSdkVersion\s+\S+', 'targetSdkVersion 35', txt)
+              if fname.endswith('.kts'):
+                  if 'isCoreLibraryDesugaringEnabled' not in txt:
+                      txt = txt.replace('compileOptions {', 'compileOptions {\n        isCoreLibraryDesugaringEnabled = true')
+                  if 'desugar_jdk_libs' not in txt:
+                      txt += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n'
+              else:
+                  if 'coreLibraryDesugaringEnabled' not in txt:
+                      txt = txt.replace('compileOptions {', 'compileOptions {\n        coreLibraryDesugaringEnabled true')
+                  if 'desugar_jdk_libs' not in txt:
+                      txt += '\ndependencies {\n    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.1.4"\n}\n'
+              open(fname, 'w', encoding='utf-8').write(txt)
+
+          res_dir = 'android/app/src/main/res'
+          for d in ['mipmap-mdpi', 'mipmap-hdpi', 'mipmap-xhdpi', 'mipmap-xxhdpi', 'mipmap-xxxhdpi']:
+              src_ic = os.path.join('assets/android_icons', d, 'ic_launcher.png')
+              dst_dir = os.path.join(res_dir, d)
+              if os.path.exists(src_ic):
+                  os.makedirs(dst_dir, exist_ok=True)
+                  shutil.copy2(src_ic, os.path.join(dst_dir, 'ic_launcher.png'))
+          anydpi = os.path.join(res_dir, 'mipmap-anydpi-v26')
+          if os.path.exists(anydpi):
+              shutil.rmtree(anydpi)
+
+          manifest = 'android/app/src/main/AndroidManifest.xml'
+          if os.path.exists(manifest):
+              mtxt = open(manifest, 'r', encoding='utf-8').read()
+              mtxt = re.sub(r'android:label="[^"]*"', 'android:label="Bakımevi Vardiya"', mtxt, count=1)
+              perms = '''    <uses-permission android:name="android.permission.INTERNET"/>
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+              <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
+              <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+          '''
+              if 'POST_NOTIFICATIONS' not in mtxt:
+                  mtxt = mtxt.replace('<application', perms + '    <application', 1)
+              open(manifest, 'w', encoding='utf-8').write(mtxt)
+          PY
+          flutter pub get
+          flutter build apk --release
+
+      - name: Upload Android APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BakimeviVardiya-Android-APK
+          path: 2_Android_Flutter/build/app/outputs/flutter-apk/app-release.apk
+
+  package_ios_html:
+    name: Apple iOS Web / PWA (.html)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare Standalone iOS HTML
+        run: cp index.html BakimeviVardiya-iOS.html
+      - name: Upload iOS HTML Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BakimeviVardiya-iOS-HTML
+          path: BakimeviVardiya-iOS.html

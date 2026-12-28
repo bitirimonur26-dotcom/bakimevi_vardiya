@@ -1,0 +1,25 @@
+{
+  "appName": "Bakımevi Vardiya",
+  "version": "3.2.0",
+  "defaultSheetUrl": "",
+  "syncIntervals": [
+    { "id": "30m", "label": "30 dk", "minutes": 30 },
+    { "id": "1h", "label": "1 saat", "minutes": 60 },
+    { "id": "18:00", "label": "Her gün 18:00", "dailyHour": 18, "dailyMinute": 0 }
+  ],
+  "petAssistants": [
+    { "id": "korsan", "name": "Korsan", "species": "dog", "breed": "Pointer Av Köpeği", "subtitle": "Tek gözü kör barınak maskotumuz — sadık ve cesur", "asset": "pet_korsan" },
+    { "id": "rio", "name": "Rio", "species": "dog", "breed": "Dogo Argentino (Dişi)", "subtitle": "Çok sevecen, kuyruğu hiç durmayan neşe kaynağı", "asset": "pet_rio" },
+    { "id": "tekir", "name": "Büyük Tekir", "species": "cat", "breed": "İri Uzun Tüylü Tekir", "subtitle": "Ağırbaşlı, kabarık tüylü, keyfine düşkün patron kedi", "asset": "pet_tekir" },
+    { "id": "yavru", "name": "Beyazlı Yavru", "species": "cat", "breed": "Üç Renkli Yavru Kedi", "subtitle": "Yaramaz, meraklı, yerinde duramayan minik afacan", "asset": "pet_yavru" }
+  ],
+  "themes": [
+    { "id": "pastel", "name": "Pastel Rüya", "lightAccent": "#8B4FC2", "darkAccent": "#CFA0F5" },
+    { "id": "neon", "name": "Neon Siber", "lightAccent": "#0284C7", "darkAccent": "#00E5FF" },
+    { "id": "orman", "name": "Sakin Orman", "lightAccent": "#1E6F4E", "darkAccent": "#52C792" },
+    { "id": "deniz", "name": "Huzurlu Deniz", "lightAccent": "#1D6491", "darkAccent": "#5CB8EB" },
+    { "id": "gunbatimi", "name": "Gün Batımı", "lightAccent": "#D44B1A", "darkAccent": "#FF8254" },
+    { "id": "tropikal", "name": "Tropikal", "lightAccent": "#00897B", "darkAccent": "#34D3C5" },
+    { "id": "eskisehirspor", "name": "Eskişehirspor", "lightAccent": "#D90429", "darkAccent": "#EF233C", "secondary": "#111111" }
+  ]
+}
