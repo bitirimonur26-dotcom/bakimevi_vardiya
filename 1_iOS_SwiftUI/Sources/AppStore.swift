@@ -106,10 +106,39 @@ final class AppStore: ObservableObject {
         return set.sorted { $0.localizedCompare($1) == .orderedAscending }
     }
 
-    func loadSeedData() {
-        guard let url = Bundle.main.url(forResource: "bakimevi_seed", withExtension: "json"),
+    private var cachedSheetsFileURL: URL? {
+        guard let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+            return nil
+        }
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("cached_sheets.json")
+    }
+
+    private func loadCachedSheets() -> [String: SheetData]? {
+        guard let url = cachedSheetsFileURL,
               let data = try? Data(contentsOf: url),
-              let decoded = try? JSONDecoder().decode([String: SheetData].self, from: data) else {
+              let decoded = try? JSONDecoder().decode([String: SheetData].self, from: data),
+              !decoded.isEmpty else {
+            return nil
+        }
+        return decoded
+    }
+
+    private func saveCachedSheets() {
+        guard let url = cachedSheetsFileURL,
+              let data = try? JSONEncoder().encode(sheets) else { return }
+        try? data.write(to: url, options: .atomic)
+    }
+
+    func loadSeedData() {
+        let decoded: [String: SheetData]
+        if let cached = loadCachedSheets() {
+            decoded = cached
+        } else if let url = Bundle.main.url(forResource: "bakimevi_seed", withExtension: "json"),
+                  let data = try? Data(contentsOf: url),
+                  let seed = try? JSONDecoder().decode([String: SheetData].self, from: data) {
+            decoded = seed
+        } else {
             return
         }
         self.sheets = decoded
@@ -445,9 +474,17 @@ final class AppStore: ObservableObject {
                             }
                         }
                         if count > 0 {
+                            if rawSheets["ÖRNEK VARDİYA"] == nil {
+                                sheets.removeValue(forKey: "ÖRNEK VARDİYA")
+                                sheetOrder.removeAll { $0 == "ÖRNEK VARDİYA" }
+                            }
+                            saveCachedSheets()
                             if let firstUser = allUsers.first, selectedUser.isEmpty || !allUsers.contains(selectedUser) {
                                 selectedUser = firstUser
                                 calendarUser = firstUser
+                            }
+                            if sheets[activeSheetKey] == nil {
+                                jumpToToday()
                             }
                             lastSyncDate = Date()
                             lastAppliedFingerprint = computeFingerprint(data)
@@ -493,8 +530,15 @@ final class AppStore: ObservableObject {
             }
             let rows = parseCSV(text)
             if let parsed = parseMatrix(rows, title: "CANLI SEKME") {
+                sheets.removeValue(forKey: "ÖRNEK VARDİYA")
+                sheetOrder.removeAll { $0 == "ÖRNEK VARDİYA" }
                 sheets["CANLI SEKME"] = parsed
                 if !sheetOrder.contains("CANLI SEKME") { sheetOrder.insert("CANLI SEKME", at: 0) }
+                saveCachedSheets()
+                if let firstUser = allUsers.first, selectedUser.isEmpty || !allUsers.contains(selectedUser) {
+                    selectedUser = firstUser
+                    calendarUser = firstUser
+                }
                 activeSheetKey = "CANLI SEKME"
                 alignWeekToSelectedDate()
                 lastSyncDate = Date()

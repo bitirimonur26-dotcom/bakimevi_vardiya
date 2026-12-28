@@ -815,12 +815,29 @@ const PETS = {
 
 const DEFAULT_EXCEL_URL = "";
 
+function loadInitialSheets() {
+  try {
+    const cached = localStorage.getItem("bv_cached_sheets");
+    if (cached) {
+      const parsed = JSON.parse(cached);
+      if (parsed && typeof parsed === "object" && Object.keys(parsed).length > 0) {
+        return parsed;
+      }
+    }
+  } catch {}
+  return JSON.parse(JSON.stringify(SEED_SHEETS));
+}
+const _initSheets = loadInitialSheets();
+const _initUsers = Array.from(new Set(Object.values(_initSheets).flatMap(sh => (sh.staff || []).map(p => p.name)))).sort((a,b) => a.localeCompare(b, "tr"));
+const _savedUser = localStorage.getItem("bv_user") || "";
+const _resolvedUser = _initUsers.includes(_savedUser) ? _savedUser : (_initUsers[0] || "PERSONEL 1");
+
 const state = {
-  sheets: JSON.parse(JSON.stringify(SEED_SHEETS)),
+  sheets: _initSheets,
   activeTab: "home",
-  activeSheetKey: Object.keys(SEED_SHEETS)[0] || "ÖRNEK VARDİYA",
-  selectedUser: localStorage.getItem("bv_user") || "PERSONEL 1",
-  calendarUser: localStorage.getItem("bv_user") || "PERSONEL 1",
+  activeSheetKey: Object.keys(_initSheets)[0] || "ÖRNEK VARDİYA",
+  selectedUser: _resolvedUser,
+  calendarUser: _resolvedUser,
   selectedDate: "",
   weekStartIdx: 0,
   yearlyStats: false,
@@ -1178,10 +1195,18 @@ async function syncNow() {
       }
     }
     if (cnt === 0) throw new Error("Tablo verisi ayrıştırılamadı");
+    if (json.sheets && !Object.prototype.hasOwnProperty.call(json.sheets, "ÖRNEK VARDİYA")) {
+      delete state.sheets["ÖRNEK VARDİYA"];
+    }
+    try { localStorage.setItem("bv_cached_sheets", JSON.stringify(state.sheets)); } catch {}
     const users = allUsers();
     if (users.length && !users.includes(state.selectedUser)) {
       state.selectedUser = users[0];
       state.calendarUser = users[0];
+      localStorage.setItem("bv_user", state.selectedUser);
+    }
+    if (!state.sheets[state.activeSheetKey]) {
+      jumpToToday();
     }
     const newFp = fingerprint(txt);
     const changed = state.lastFingerprint && newFp !== state.lastFingerprint;

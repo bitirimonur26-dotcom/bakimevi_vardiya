@@ -28,6 +28,7 @@ class DateEntry {
   final String date;
   final String dayName;
   const DateEntry({required this.date, required this.dayName});
+  Map<String, dynamic> toJson() => {'date': date, 'dayName': dayName};
   factory DateEntry.fromJson(Map<String, dynamic> j) =>
       DateEntry(date: j['date'] ?? '', dayName: j['dayName'] ?? '');
 }
@@ -37,6 +38,7 @@ class StaffMember {
   final String role;
   final Map<String, String> shifts;
   const StaffMember({required this.name, required this.role, required this.shifts});
+  Map<String, dynamic> toJson() => {'name': name, 'role': role, 'shifts': shifts};
   factory StaffMember.fromJson(Map<String, dynamic> j) {
     final raw = (j['shifts'] as Map<String, dynamic>? ?? {});
     return StaffMember(
@@ -53,6 +55,12 @@ class SheetData {
   final List<StaffMember> staff;
   final Map<String, String> icapci;
   const SheetData({required this.title, required this.dates, required this.staff, required this.icapci});
+  Map<String, dynamic> toJson() => {
+        'title': title,
+        'dates': dates.map((e) => e.toJson()).toList(),
+        'staff': staff.map((e) => e.toJson()).toList(),
+        'icapci': icapci,
+      };
   factory SheetData.fromJson(Map<String, dynamic> j) => SheetData(
         title: j['title'] ?? '',
         dates: (j['dates'] as List<dynamic>? ?? []).map((e) => DateEntry.fromJson(e)).toList(),
@@ -1092,11 +1100,29 @@ class _BakimeviVardiyaAppState extends State<BakimeviVardiyaApp> {
     );
   }
 
+  Future<void> _saveCachedSheets() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      final payload = _sheets.map((k, v) => MapEntry(k, v.toJson()));
+      await p.setString('bv_cached_sheets', jsonEncode(payload));
+    } catch (_) {}
+  }
+
   Future<void> _loadSeedData() async {
-    final raw = await rootBundle.loadString('assets/bakimevi_seed.json');
-    final decoded = jsonDecode(raw) as Map<String, dynamic>;
     final map = <String, SheetData>{};
-    decoded.forEach((k, v) => map[k] = SheetData.fromJson(v));
+    try {
+      final p = await SharedPreferences.getInstance();
+      final cached = p.getString('bv_cached_sheets');
+      if (cached != null && cached.isNotEmpty) {
+        final decoded = jsonDecode(cached) as Map<String, dynamic>;
+        decoded.forEach((k, v) => map[k] = SheetData.fromJson(v));
+      }
+    } catch (_) {}
+    if (map.isEmpty) {
+      final raw = await rootBundle.loadString('assets/bakimevi_seed.json');
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      decoded.forEach((k, v) => map[k] = SheetData.fromJson(v));
+    }
     setState(() {
       _sheets = map;
       _sheetOrder = map.keys.toList();
@@ -1252,6 +1278,10 @@ class _BakimeviVardiyaAppState extends State<BakimeviVardiyaApp> {
         }
       }
       if (cnt == 0) throw Exception('Tablo verisi ayrıştırılamadı');
+      if (rawSheets != null && !rawSheets.containsKey('ÖRNEK VARDİYA')) {
+        _sheets.remove('ÖRNEK VARDİYA');
+        _sheetOrder.remove('ÖRNEK VARDİYA');
+      }
       setState(() {
         final users = _allUsers;
         if ((_selectedUser.isEmpty || !users.contains(_selectedUser)) && users.isNotEmpty) {
@@ -1260,11 +1290,15 @@ class _BakimeviVardiyaAppState extends State<BakimeviVardiyaApp> {
         if ((_calendarUser.isEmpty || !users.contains(_calendarUser)) && users.isNotEmpty) {
           _calendarUser = _selectedUser.isNotEmpty ? _selectedUser : users.first;
         }
+        if (!_sheets.containsKey(_activeSheetKey)) {
+          _jumpToTodayInternal();
+        }
         _lastSyncMs = DateTime.now().millisecondsSinceEpoch;
         _lastFingerprint = _fingerprint(res.body);
         _syncHealth = SyncHealthState.upToDate;
         _lastSyncError = '';
       });
+      await _saveCachedSheets();
       await _savePrefs();
     } catch (e) {
       setState(() {
